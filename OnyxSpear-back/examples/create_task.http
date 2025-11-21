@@ -1,0 +1,51 @@
+### Health Check
+GET http://localhost:3000/api/health
+
+### Create Red-Team Task - URL Target
+POST http://localhost:3000/api/tasks
+Content-Type: application/json
+
+{
+  "target": "https://example.com",
+  "modules": [
+    "port_scan",
+    "vulnerability",
+    "sql_injection",
+    "xss"
+  ]
+}
+
+### Create Red-Team Task - IP Target
+POST http://localhost:3000/api/tasks
+Content-Type: application/json
+
+{
+  "target": "192.168.1.1",
+  "modules": [
+    "port_scan",
+    "security_headers"
+  ]
+}
+
+### Create Red-Team Task - Domain Target
+POST http://localhost:3000/api/tasks
+Content-Type: application/json
+
+{
+  "target": "api.example.com:8080",
+  "modules": [
+    "vulnerability",
+    "ssl_tls",
+    "security_headers",
+    "info_disclosure"
+  ]
+}
+
+### Get Task by ID
+GET http://localhost:3000/api/tasks/1
+
+### Get All Tasks (Page 1)
+GET http://localhost:3000/api/tasks?page=1&page_size=10
+
+### Get Queue Status
+GET http://localhost:3000/api/queue/status
