@@ -158,20 +158,21 @@ func ValidateModules(modules []string) error {
 	}
 
 	validModules := map[string]bool{
-		"port_scan":       true,
-		"vulnerability":   true,
-		"sql_injection":   true,
-		"xss":             true,
-		"csrf":            true,
-		"auth_bypass":     true,
-		"path_traversal":  true,
+		"port_scan":         true,
+		"http_header_scan":  true,
+		"xss":               true, // Phase 1: Basic Reflected XSS (ACTIVE)
+		"vulnerability":     true,
+		"sql_injection":     true,
+		"csrf":              true,
+		"auth_bypass":       true,
+		"path_traversal":    true,
 		"command_injection": true,
-		"ssrf":            true,
-		"xxe":             true,
-		"idor":            true,
-		"security_headers": true,
-		"ssl_tls":         true,
-		"info_disclosure": true,
+		"ssrf":              true,
+		"xxe":               true,
+		"idor":              true,
+		"security_headers":  true,
+		"ssl_tls":           true,
+		"info_disclosure":   true,
 	}
 
 	for _, module := range modules {

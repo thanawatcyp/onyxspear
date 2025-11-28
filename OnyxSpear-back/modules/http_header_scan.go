@@ -11,7 +11,7 @@ import (
 
 // HTTPHeaderScanner analyzes HTTP response headers for security issues
 type HTTPHeaderScanner struct {
-	Target string
+	Target  string
 	Timeout time.Duration
 }
 
@@ -321,7 +321,7 @@ func (hs *HTTPHeaderScanner) analyzeCookieSecurity(resp *http.Response, target s
 					"issues":      issues,
 					"httponly":    cookie.HttpOnly,
 					"secure":      cookie.Secure,
-					"samesite":    cookie.SameSite.String(),
+					"samesite":    sameSiteToString(cookie.SameSite),
 					"url":         target,
 				},
 				Remediation: "Set HttpOnly, Secure, and SameSite=Strict/Lax attributes on all cookies",
@@ -330,6 +330,22 @@ func (hs *HTTPHeaderScanner) analyzeCookieSecurity(resp *http.Response, target s
 	}
 
 	return results
+}
+
+// sameSiteToString converts http.SameSite to string
+func sameSiteToString(sameSite http.SameSite) string {
+	switch sameSite {
+	case http.SameSiteDefaultMode:
+		return "Default"
+	case http.SameSiteLaxMode:
+		return "Lax"
+	case http.SameSiteStrictMode:
+		return "Strict"
+	case http.SameSiteNoneMode:
+		return "None"
+	default:
+		return "Unknown"
+	}
 }
 
 // generateSummary creates a summary of the HTTP header scan
@@ -377,13 +393,13 @@ func (hs *HTTPHeaderScanner) generateSummary(results []*models.TaskResult, targe
 		Description: description,
 		Severity:    severity,
 		Evidence: models.JSONB{
-			"url":                       target,
-			"status_code":               resp.StatusCode,
-			"protocol":                  resp.Proto,
-			"missing_security_headers":  missingHeaders,
-			"information_disclosure":    infoDisclosure,
-			"cookie_issues":             cookieIssues,
-			"total_headers":             len(resp.Header),
+			"url":                      target,
+			"status_code":              resp.StatusCode,
+			"protocol":                 resp.Proto,
+			"missing_security_headers": missingHeaders,
+			"information_disclosure":   infoDisclosure,
+			"cookie_issues":            cookieIssues,
+			"total_headers":            len(resp.Header),
 		},
 		Remediation: "Review and fix all security header issues to improve security posture",
 	}

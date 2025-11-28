@@ -3,6 +3,7 @@ package worker
 import (
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/yourusername/onyxspear/models"
@@ -127,8 +128,17 @@ func (w *FastWorker) processJob(job *queue.Job) {
 		progress := (float64(i) / float64(totalModules)) * 100
 		w.taskRepo.UpdateTaskProgress(job.TaskID, progress)
 
+		// Determine target to use based on module type
+		// Port scan needs just host, XSS/HTTP needs full URL
+		var targetToUse string
+		if module == "port_scan" {
+			targetToUse = host // Use extracted host (IP/domain only)
+		} else {
+			targetToUse = task.Target // Use full URL for XSS, HTTP header scan, etc.
+		}
+
 		// Step 5: Execute the module (SIMPLE SCAN - not comprehensive)
-		results, err := w.executeFastModule(module, host)
+		results, err := w.executeFastModule(module, targetToUse)
 		if err != nil {
 			log.Printf("[FastWorker] Module '%s' failed: %v", module, err)
 			w.saveErrorResult(job.TaskID, module, err)
@@ -188,6 +198,58 @@ func (w *FastWorker) executeFastModule(moduleName string, target string) ([]*mod
 		// - Takes 1-5 seconds
 		log.Printf("[FastWorker] Running HTTP header scan (fast mode)")
 		return scanner.Run()
+
+	case "xss":
+		// Run BOTH XSS scanners in PARALLEL for complete coverage
+		// - Reflected XSS (HTTP-based): 3-10 seconds
+		// - DOM XSS (Browser-based): 10-20 seconds
+		// Total time: ~15-20 seconds (parallel execution)
+		log.Printf("[FastWorker] Running COMBINED XSS scan (Reflected + DOM XSS in parallel)")
+
+		var wg sync.WaitGroup
+		var reflectedResults []*models.TaskResult
+		var domResults []*models.TaskResult
+		var reflectedErr, domErr error
+
+		// Scanner 1: Reflected XSS (runs in parallel)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			log.Printf("[FastWorker] [Parallel 1/2] Starting Reflected XSS scanner...")
+			scanner := modules.NewXSSScanner(target)
+			reflectedResults, reflectedErr = scanner.Run()
+			log.Printf("[FastWorker] [Parallel 1/2] Reflected XSS completed: %d results", len(reflectedResults))
+		}()
+
+		// Scanner 2: DOM XSS (runs in parallel)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			log.Printf("[FastWorker] [Parallel 2/2] Starting DOM XSS scanner...")
+			scanner := modules.NewDOMXSSScanner(target)
+			domResults, domErr = scanner.Run()
+			log.Printf("[FastWorker] [Parallel 2/2] DOM XSS completed: %d results", len(domResults))
+		}()
+
+		// Wait for both scanners to complete
+		wg.Wait()
+
+		// Combine results from both scanners
+		var combinedResults []*models.TaskResult
+		if reflectedErr == nil {
+			combinedResults = append(combinedResults, reflectedResults...)
+		} else {
+			log.Printf("[FastWorker] Reflected XSS scanner error: %v", reflectedErr)
+		}
+
+		if domErr == nil {
+			combinedResults = append(combinedResults, domResults...)
+		} else {
+			log.Printf("[FastWorker] DOM XSS scanner error: %v", domErr)
+		}
+
+		log.Printf("[FastWorker] ✅ Combined XSS scan completed: %d total results", len(combinedResults))
+		return combinedResults, nil
 
 	default:
 		// Module not implemented

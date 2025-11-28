@@ -95,7 +95,7 @@ func (w *ComprehensiveWorker) processJob(job *queue.Job) {
 		return
 	}
 
-	// Extract target host
+	// Extract target host for port scanning
 	host, ok := task.Metadata["host"].(string)
 	if !ok || host == "" {
 		host = task.Target
@@ -111,8 +111,17 @@ func (w *ComprehensiveWorker) processJob(job *queue.Job) {
 		progress := (float64(i) / float64(totalModules)) * 100
 		w.taskRepo.UpdateTaskProgress(job.TaskID, progress)
 
+		// Determine target to use based on module type
+		// Port scan needs just host, XSS/HTTP needs full URL
+		var targetToUse string
+		if module == "port_scan" {
+			targetToUse = host // Use extracted host (IP/domain only)
+		} else {
+			targetToUse = task.Target // Use full URL for XSS, HTTP header scan, etc.
+		}
+
 		// Execute comprehensive module (this is SLOW but THOROUGH)
-		results, err := w.executeComprehensiveModule(module, host, job.TaskID)
+		results, err := w.executeComprehensiveModule(module, targetToUse, job.TaskID)
 		if err != nil {
 			log.Printf("[ComprehensiveWorker] Module '%s' failed: %v", module, err)
 			w.saveErrorResult(job.TaskID, module, err)
@@ -121,6 +130,9 @@ func (w *ComprehensiveWorker) processJob(job *queue.Job) {
 
 		log.Printf("[ComprehensiveWorker] ✅ Module '%s' completed: %d results found",
 			module, len(results))
+
+		// Save results to database
+		w.saveResultsImmediately(job.TaskID, results)
 	}
 
 	// Mark as completed
@@ -149,6 +161,29 @@ func (w *ComprehensiveWorker) executeComprehensiveModule(moduleName string, targ
 		log.Printf("[ComprehensiveWorker] Running HTTP header scan (same as simple mode)")
 		scanner := modules.NewHTTPHeaderScanner(target)
 		return scanner.Run()
+
+	case "xss":
+		// XSS module has been moved to Simple/Fast mode
+		// Both Reflected + DOM XSS now run together in Fast Worker
+		// Comprehensive mode reserved for Phase 3 (Stored XSS, Form Discovery, CSP Bypass)
+		log.Printf("[ComprehensiveWorker] XSS testing is now available in Simple mode (Reflected + DOM)")
+		return []*models.TaskResult{
+			{
+				Module:      "xss",
+				Title:       "XSS Testing Available in Simple Mode",
+				Description: "XSS testing (Reflected + DOM) has been moved to Simple mode for better user experience. Use Simple mode to run both XSS scanners in parallel. Comprehensive mode will be reserved for Phase 3 features (Stored XSS, Form Discovery, CSP Bypass).",
+				Severity:    "info",
+				Evidence: models.JSONB{
+					"message": "Use Simple mode for XSS testing",
+					"features": []string{
+						"Reflected XSS (HTTP-based)",
+						"DOM XSS (Browser-based with Playwright)",
+						"Parallel execution (~15-20 seconds)",
+					},
+				},
+				Remediation: "Switch to Simple mode to test for XSS vulnerabilities",
+			},
+		}, nil
 
 	default:
 		return []*models.TaskResult{
