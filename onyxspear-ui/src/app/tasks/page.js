@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { taskAPI } from '@/lib/api';
 import StatusBadge from '@/components/StatusBadge';
-import { Search, Filter, RefreshCw, Eye } from 'lucide-react';
+import { Search, Filter, RefreshCw, Eye, Zap, Microscope } from 'lucide-react';
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState([]);
@@ -170,7 +170,7 @@ export default function TasksPage() {
                     Target
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
-                    Modules
+                    Modules & Scan Type
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
                     Status
@@ -197,8 +197,31 @@ export default function TasksPage() {
                       <div className="text-xs text-gray-500">{task.target_type}</div>
                     </td>
                     <td className="px-6 py-4">
-                      <div className="text-sm text-gray-400">
-                        {task.modules?.join(', ')}
+                      <div className="flex flex-col space-y-1">
+                        <div className="text-sm text-gray-400">
+                          {task.modules?.join(', ')}
+                        </div>
+                        {task.metadata?.scan_mode && (
+                          <div>
+                            <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-xs font-medium ${
+                              task.metadata.scan_mode === 'comprehensive'
+                                ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
+                                : 'bg-green-500/20 text-green-400 border border-green-500/30'
+                            }`}>
+                              {task.metadata.scan_mode === 'comprehensive' ? (
+                                <>
+                                  <Microscope className="h-3 w-3" />
+                                  <span>Comprehensive</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Zap className="h-3 w-3" />
+                                  <span>Fast</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">

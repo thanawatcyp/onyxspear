@@ -29,11 +29,16 @@ export default function NewTaskPage() {
     {
       id: 'xss',
       name: 'XSS Testing',
-      description: 'Comprehensive XSS detection: Reflected + DOM-based (runs both in parallel)',
-      supportsComprehensive: false, // Both scanners now run in Simple mode
+      description: 'XSS vulnerability testing (Simple: Reflected + DOM XSS, Comprehensive: Stored XSS)',
+      supportsComprehensive: true, // Comprehensive mode runs Stored XSS with form discovery
+    },
+    {
+      id: 'sql_injection',
+      name: 'SQL Injection',
+      description: 'SQL injection testing (Simple: Error-based, Comprehensive: All techniques including blind SQLi)',
+      supportsComprehensive: true, // Comprehensive mode runs all 4 techniques
     },
     { id: 'vulnerability', name: 'Vulnerability Scan', description: 'General vulnerability scanning (Coming Soon)', disabled: true },
-    { id: 'sql_injection', name: 'SQL Injection', description: 'Test for SQL injection vulnerabilities (Coming Soon)', disabled: true },
     { id: 'csrf', name: 'CSRF Testing', description: 'Cross-site request forgery testing (Coming Soon)', disabled: true },
     { id: 'auth_bypass', name: 'Auth Bypass', description: 'Authentication bypass testing (Coming Soon)', disabled: true },
   ];
@@ -152,10 +157,10 @@ export default function NewTaskPage() {
                   <div className="h-3 w-3 rounded-full bg-green-500"></div>
                 )}
               </div>
-              <p className="text-sm text-gray-400 mb-2">Quick TCP connect scan</p>
+              <p className="text-sm text-gray-400 mb-2">Fast scans (Port: TCP connect, XSS: Reflected + DOM)</p>
               <div className="flex items-center space-x-4 text-xs">
-                <span className="text-green-400 font-medium">⚡ 10-30 seconds</span>
-                <span className="text-gray-500">• Top 1000 ports</span>
+                <span className="text-green-400 font-medium">⚡ 30-60 seconds</span>
+                <span className="text-gray-500">• Quick results</span>
               </div>
             </button>
 
@@ -181,10 +186,10 @@ export default function NewTaskPage() {
                   <div className="h-3 w-3 rounded-full bg-purple-500"></div>
                 )}
               </div>
-              <p className="text-sm text-gray-400 mb-2">Deep analysis with 6 scan types for port scanning</p>
+              <p className="text-sm text-gray-400 mb-2">Deep analysis (Port: 6 scan types, XSS: Stored XSS)</p>
               <div className="flex items-center space-x-4 text-xs">
-                <span className="text-purple-400 font-medium">⚡ 10-30 seconds</span>
-                <span className="text-gray-500">• All scan types</span>
+                <span className="text-purple-400 font-medium">🔍 2-5 minutes</span>
+                <span className="text-gray-500">• Thorough analysis</span>
               </div>
             </button>
           </div>
@@ -211,7 +216,7 @@ export default function NewTaskPage() {
                 <div>
                   <p className="text-sm font-medium text-purple-400 mb-1">Thorough & Detailed</p>
                   <p className="text-xs text-gray-400">
-                    Deep analysis with multiple scan types. Currently available for Port Scan only (6 types including version detection, OS fingerprinting, and stealth scans).
+                    Deep analysis with multiple scan types. Available for Port Scan (6 types including version detection, OS fingerprinting) and XSS Testing (Stored XSS with form discovery and submission).
                   </p>
                 </div>
               </div>
@@ -222,7 +227,7 @@ export default function NewTaskPage() {
           {!hasComprehensiveSupport && selectedModules.length > 0 && (
             <div className="mt-3 p-3 bg-yellow-900/20 border border-yellow-800/50 rounded-lg">
               <p className="text-xs text-yellow-400">
-                ℹ️ Comprehensive mode is only available for <strong>Port Scan</strong>. Other modules use the same scan in both modes.
+                ℹ️ Comprehensive mode is available for <strong>Port Scan</strong> and <strong>XSS Testing</strong>. Other modules use the same scan in both modes.
               </p>
             </div>
           )}

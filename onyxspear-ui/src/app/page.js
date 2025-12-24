@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { taskAPI } from '@/lib/api';
 import StatusBadge from '@/components/StatusBadge';
-import { Shield, Activity, Clock, CheckCircle, XCircle, ArrowRight } from 'lucide-react';
+import { Shield, Activity, Clock, CheckCircle, XCircle, ArrowRight, Zap, Microscope } from 'lucide-react';
 
 export default function Dashboard() {
   const [stats, setStats] = useState({
@@ -152,7 +152,28 @@ export default function Dashboard() {
                       <span className="text-gray-400 text-sm">{task.target}</span>
                     </div>
                     <div className="flex items-center space-x-4 text-sm text-gray-400">
-                      <span>Modules: {task.modules?.join(', ')}</span>
+                      <div className="flex items-center space-x-2">
+                        <span>Modules: {task.modules?.join(', ')}</span>
+                        {task.metadata?.scan_mode && (
+                          <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-xs font-medium ${
+                            task.metadata.scan_mode === 'comprehensive'
+                              ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
+                              : 'bg-green-500/20 text-green-400 border border-green-500/30'
+                          }`}>
+                            {task.metadata.scan_mode === 'comprehensive' ? (
+                              <>
+                                <Microscope className="h-3 w-3" />
+                                <span>Comprehensive</span>
+                              </>
+                            ) : (
+                              <>
+                                <Zap className="h-3 w-3" />
+                                <span>Fast</span>
+                              </>
+                            )}
+                          </span>
+                        )}
+                      </div>
                       {task.progress !== undefined && (
                         <span>Progress: {task.progress}%</span>
                       )}

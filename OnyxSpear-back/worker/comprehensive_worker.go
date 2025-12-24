@@ -16,17 +16,28 @@ import (
 // This worker is designed for thorough scans (2-5 minutes)
 // It runs separately from FastWorker so it doesn't block fast scans
 type ComprehensiveWorker struct {
-	taskRepo *repository.TaskRepository
-	jobQueue *queue.JobQueue
-	stopChan chan bool
+	taskRepo    *repository.TaskRepository
+	jobQueue    *queue.JobQueue
+	stopChan    chan bool
+	browserPool *modules.BrowserPool // Browser pool for Stored XSS scanning
 }
 
 // NewComprehensiveWorker creates a new comprehensive worker instance
 func NewComprehensiveWorker(taskRepo *repository.TaskRepository, jobQueue *queue.JobQueue) *ComprehensiveWorker {
+	// Initialize browser pool for Stored XSS scanning (max 3 browsers for comprehensive worker)
+	browserPool, err := modules.NewBrowserPool(3)
+	if err != nil {
+		log.Printf("[ComprehensiveWorker] WARNING: Failed to create browser pool: %v. Stored XSS scanning may fail.", err)
+		browserPool = nil
+	} else {
+		log.Println("[ComprehensiveWorker] Browser pool initialized successfully (max 3 browsers)")
+	}
+
 	return &ComprehensiveWorker{
-		taskRepo: taskRepo,
-		jobQueue: jobQueue,
-		stopChan: make(chan bool),
+		taskRepo:    taskRepo,
+		jobQueue:    jobQueue,
+		stopChan:    make(chan bool),
+		browserPool: browserPool,
 	}
 }
 
@@ -73,6 +84,12 @@ func (w *ComprehensiveWorker) Start() {
 func (w *ComprehensiveWorker) Stop() {
 	log.Println("[ComprehensiveWorker] Sending stop signal to comprehensive worker...")
 	w.stopChan <- true
+
+	// Close browser pool
+	if w.browserPool != nil {
+		log.Println("[ComprehensiveWorker] Closing browser pool...")
+		w.browserPool.Close()
+	}
 }
 
 // processJob processes a comprehensive scan job
@@ -163,27 +180,22 @@ func (w *ComprehensiveWorker) executeComprehensiveModule(moduleName string, targ
 		return scanner.Run()
 
 	case "xss":
-		// XSS module has been moved to Simple/Fast mode
-		// Both Reflected + DOM XSS now run together in Fast Worker
-		// Comprehensive mode reserved for Phase 3 (Stored XSS, Form Discovery, CSP Bypass)
-		log.Printf("[ComprehensiveWorker] XSS testing is now available in Simple mode (Reflected + DOM)")
-		return []*models.TaskResult{
-			{
-				Module:      "xss",
-				Title:       "XSS Testing Available in Simple Mode",
-				Description: "XSS testing (Reflected + DOM) has been moved to Simple mode for better user experience. Use Simple mode to run both XSS scanners in parallel. Comprehensive mode will be reserved for Phase 3 features (Stored XSS, Form Discovery, CSP Bypass).",
-				Severity:    "info",
-				Evidence: models.JSONB{
-					"message": "Use Simple mode for XSS testing",
-					"features": []string{
-						"Reflected XSS (HTTP-based)",
-						"DOM XSS (Browser-based with Playwright)",
-						"Parallel execution (~15-20 seconds)",
-					},
-				},
-				Remediation: "Switch to Simple mode to test for XSS vulnerabilities",
-			},
-		}, nil
+		// Comprehensive XSS mode: STORED XSS ONLY
+		// Fast mode covers Reflected + DOM XSS
+		// Comprehensive mode focuses on deep Stored XSS testing (form discovery + submission)
+		log.Printf("[ComprehensiveWorker] Running comprehensive XSS scan (Stored XSS with form discovery)")
+
+		scanner := modules.NewStoredXSSScanner(target, w.browserPool)
+		return scanner.Run()
+
+	case "sql_injection":
+		// Run SQL Injection scanner in COMPREHENSIVE mode
+		// - Tests GET parameters AND POST forms
+		// - Uses all 4 techniques: error-based, boolean blind, time-based blind, UNION-based
+		// - Takes 2-3 minutes
+		log.Printf("[ComprehensiveWorker] Running comprehensive SQL injection scan (all techniques)")
+		scanner := modules.NewComprehensiveSQLInjectionScanner(target)
+		return scanner.Run()
 
 	default:
 		return []*models.TaskResult{

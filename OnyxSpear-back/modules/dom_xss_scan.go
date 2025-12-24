@@ -13,15 +13,17 @@ import (
 
 // DOMXSSScanner performs DOM-based XSS vulnerability testing using Playwright
 type DOMXSSScanner struct {
-	Target  string
-	Timeout time.Duration
+	Target      string
+	Timeout     time.Duration
+	BrowserPool *BrowserPool // Browser pool for efficient browser reuse
 }
 
 // NewDOMXSSScanner creates a new DOM XSS scanner instance
-func NewDOMXSSScanner(target string) *DOMXSSScanner {
+func NewDOMXSSScanner(target string, pool *BrowserPool) *DOMXSSScanner {
 	return &DOMXSSScanner{
-		Target:  target,
-		Timeout: 30 * time.Second, // 30 second timeout for browser-based tests
+		Target:      target,
+		Timeout:     30 * time.Second, // 30 second timeout for browser-based tests
+		BrowserPool: pool,
 	}
 }
 
@@ -62,9 +64,25 @@ func (ds *DOMXSSScanner) DOMXSSPayloads() []string {
 	}
 }
 
-// Run executes the DOM XSS scan using Playwright
+// Run executes the DOM XSS scan using BrowserPool
 func (ds *DOMXSSScanner) Run() ([]*models.TaskResult, error) {
 	var results []*models.TaskResult
+
+	// Validate browser pool
+	if ds.BrowserPool == nil {
+		return []*models.TaskResult{
+			{
+				Module:      "dom_xss",
+				Title:       "Browser Pool Not Initialized",
+				Description: "Browser pool is required for DOM XSS scanning",
+				Severity:    "critical",
+				Evidence: models.JSONB{
+					"error": "BrowserPool is nil",
+				},
+				Remediation: "Initialize DOMXSSScanner with a valid BrowserPool",
+			},
+		}, nil
+	}
 
 	// Ensure target has proper URL scheme
 	target := ds.Target
@@ -90,55 +108,12 @@ func (ds *DOMXSSScanner) Run() ([]*models.TaskResult, error) {
 		}, nil
 	}
 
-	// Initialize Playwright
-	pw, err := playwright.Run()
-	if err != nil {
-		return []*models.TaskResult{
-			{
-				Module:      "dom_xss",
-				Title:       "Playwright Initialization Failed",
-				Description: fmt.Sprintf("Failed to initialize Playwright: %v", err),
-				Severity:    "critical",
-				Evidence: models.JSONB{
-					"error": err.Error(),
-				},
-				Remediation: "Ensure Playwright is properly installed. Run: go run github.com/playwright-community/playwright-go/cmd/playwright@latest install",
-			},
-		}, nil
-	}
-	defer pw.Stop()
-
-	// Launch browser
-	browser, err := pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
-		Headless: playwright.Bool(true),
-		Args: []string{
-			"--no-sandbox",
-			"--disable-setuid-sandbox",
-			"--disable-dev-shm-usage",
-		},
-	})
-	if err != nil {
-		return []*models.TaskResult{
-			{
-				Module:      "dom_xss",
-				Title:       "Browser Launch Failed",
-				Description: fmt.Sprintf("Failed to launch browser: %v", err),
-				Severity:    "critical",
-				Evidence: models.JSONB{
-					"error": err.Error(),
-				},
-				Remediation: "Check if Chromium is properly installed",
-			},
-		}, nil
-	}
-	defer browser.Close()
-
-	// Test for DOM XSS in URL hash
-	hashResults := ds.testURLHash(browser, parsedURL)
+	// Test for DOM XSS in URL hash (using browser pool)
+	hashResults := ds.testURLHash(parsedURL)
 	results = append(results, hashResults...)
 
-	// Test for DOM XSS in query parameters
-	queryResults := ds.testQueryParameters(browser, parsedURL)
+	// Test for DOM XSS in query parameters (using browser pool)
+	queryResults := ds.testQueryParameters(parsedURL)
 	results = append(results, queryResults...)
 
 	// Add summary
@@ -149,7 +124,7 @@ func (ds *DOMXSSScanner) Run() ([]*models.TaskResult, error) {
 }
 
 // testURLHash tests for DOM XSS vulnerabilities in URL hash (fragment) with PARALLEL TESTING
-func (ds *DOMXSSScanner) testURLHash(browser playwright.Browser, parsedURL *url.URL) []*models.TaskResult {
+func (ds *DOMXSSScanner) testURLHash(parsedURL *url.URL) []*models.TaskResult {
 	var results []*models.TaskResult
 	var resultsMutex sync.Mutex
 	var wg sync.WaitGroup
@@ -192,8 +167,8 @@ func (ds *DOMXSSScanner) testURLHash(browser playwright.Browser, parsedURL *url.
 			}
 			testURL += "#" + currentPayload
 
-			// Test this payload
-			vulnerable, evidence := ds.testURLInBrowser(browser, testURL, currentPayload)
+			// Test this payload (using browser pool)
+			vulnerable, evidence := ds.testURLInBrowser(testURL, currentPayload)
 			if vulnerable {
 				resultsMutex.Lock()
 				results = append(results, &models.TaskResult{
@@ -230,7 +205,7 @@ done:
 }
 
 // testQueryParameters tests for DOM XSS in query parameters with PARALLEL TESTING
-func (ds *DOMXSSScanner) testQueryParameters(browser playwright.Browser, parsedURL *url.URL) []*models.TaskResult {
+func (ds *DOMXSSScanner) testQueryParameters(parsedURL *url.URL) []*models.TaskResult {
 	var results []*models.TaskResult
 	var resultsMutex sync.Mutex
 	var wg sync.WaitGroup
@@ -309,7 +284,8 @@ func (ds *DOMXSSScanner) testQueryParameters(browser playwright.Browser, parsedU
 
 				testURL := parsedURL.Scheme + "://" + parsedURL.Host + parsedURL.Path + "?" + query.Encode()
 
-				vulnerable, evidence := ds.testURLInBrowser(browser, testURL, currentPayload)
+				// Test using browser pool
+				vulnerable, evidence := ds.testURLInBrowser(testURL, currentPayload)
 				if vulnerable {
 					resultsMutex.Lock()
 					results = append(results, &models.TaskResult{
@@ -344,16 +320,17 @@ func (ds *DOMXSSScanner) testQueryParameters(browser playwright.Browser, parsedU
 	return results
 }
 
-// testURLInBrowser tests a URL in the browser and detects XSS execution
-func (ds *DOMXSSScanner) testURLInBrowser(browser playwright.Browser, testURL string, payload string) (bool, string) {
-	// Create new context and page
-	context, err := browser.NewContext()
+// testURLInBrowser tests a URL in the browser and detects XSS execution using BrowserPool
+func (ds *DOMXSSScanner) testURLInBrowser(testURL string, payload string) (bool, string) {
+	// Acquire browser from pool
+	pooledBrowser, err := ds.BrowserPool.Acquire()
 	if err != nil {
 		return false, ""
 	}
-	defer context.Close()
+	defer ds.BrowserPool.Release(pooledBrowser)
 
-	page, err := context.NewPage()
+	// Create a new page for this test (for isolation)
+	page, err := pooledBrowser.GetNewPage()
 	if err != nil {
 		return false, ""
 	}
@@ -400,7 +377,7 @@ func (ds *DOMXSSScanner) testURLInBrowser(browser playwright.Browser, testURL st
 	}
 
 	// Wait a bit for JavaScript to execute
-	page.WaitForTimeout(1000) // 1 second
+	page.WaitForTimeout(300) // 300ms - sufficient for most XSS execution
 
 	// Check if alert was triggered
 	if alertDetected {

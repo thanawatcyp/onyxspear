@@ -16,9 +16,10 @@ import (
 // This worker is designed for quick scans (10-30 seconds)
 // It won't block the system because scans complete quickly
 type FastWorker struct {
-	taskRepo *repository.TaskRepository
-	jobQueue *queue.JobQueue
-	stopChan chan bool
+	taskRepo    *repository.TaskRepository
+	jobQueue    *queue.JobQueue
+	stopChan    chan bool
+	browserPool *modules.BrowserPool // Browser pool for DOM XSS scanning
 }
 
 // NewFastWorker creates a new fast worker instance
@@ -26,10 +27,20 @@ type FastWorker struct {
 //   - taskRepo: Database repository to save/update tasks
 //   - jobQueue: Redis queue to get jobs from
 func NewFastWorker(taskRepo *repository.TaskRepository, jobQueue *queue.JobQueue) *FastWorker {
+	// Initialize browser pool for DOM XSS scanning (max 5 browsers for fast worker)
+	browserPool, err := modules.NewBrowserPool(5)
+	if err != nil {
+		log.Printf("[FastWorker] WARNING: Failed to create browser pool: %v. DOM XSS scanning may fail.", err)
+		browserPool = nil
+	} else {
+		log.Println("[FastWorker] Browser pool initialized successfully (max 5 browsers)")
+	}
+
 	return &FastWorker{
-		taskRepo: taskRepo,
-		jobQueue: jobQueue,
-		stopChan: make(chan bool),
+		taskRepo:    taskRepo,
+		jobQueue:    jobQueue,
+		stopChan:    make(chan bool),
+		browserPool: browserPool,
 	}
 }
 
@@ -85,6 +96,12 @@ func (w *FastWorker) Start() {
 func (w *FastWorker) Stop() {
 	log.Println("[FastWorker] Sending stop signal to fast worker...")
 	w.stopChan <- true
+
+	// Close browser pool
+	if w.browserPool != nil {
+		log.Println("[FastWorker] Closing browser pool...")
+		w.browserPool.Close()
+	}
 }
 
 // processJob processes a single fast scan job
@@ -226,7 +243,7 @@ func (w *FastWorker) executeFastModule(moduleName string, target string) ([]*mod
 		go func() {
 			defer wg.Done()
 			log.Printf("[FastWorker] [Parallel 2/2] Starting DOM XSS scanner...")
-			scanner := modules.NewDOMXSSScanner(target)
+			scanner := modules.NewDOMXSSScanner(target, w.browserPool)
 			domResults, domErr = scanner.Run()
 			log.Printf("[FastWorker] [Parallel 2/2] DOM XSS completed: %d results", len(domResults))
 		}()
@@ -250,6 +267,15 @@ func (w *FastWorker) executeFastModule(moduleName string, target string) ([]*mod
 
 		log.Printf("[FastWorker] ✅ Combined XSS scan completed: %d total results", len(combinedResults))
 		return combinedResults, nil
+
+	case "sql_injection":
+		// Run SQL Injection scanner in SIMPLE/FAST mode
+		// - Tests GET parameters only
+		// - Uses error-based detection only
+		// - Takes 5-10 seconds
+		log.Printf("[FastWorker] Running SQL injection scan (error-based only)")
+		scanner := modules.NewSQLInjectionScanner(target)
+		return scanner.Run()
 
 	default:
 		// Module not implemented
